@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>GNU AI 로드맵 - 전공별 맞춤형</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
+    <style>
+        :root { --gnu-blue: #004094; --gnu-light: #f0f4f8; --accent: #e63946; }
+        body { font-family: 'Pretendard', sans-serif; margin: 0; display: flex; height: 100vh; overflow: hidden; background: #f8f9fa; }
+        
+        /* 1단계: 계열 분류 사이드바 */
+        #sidebar { width: 300px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; z-index: 10; box-shadow: 2px 0 10px rgba(0,0,0,0.05); }
+        .sidebar-header { padding: 25px 20px; border-bottom: 3px solid var(--gnu-blue); }
+        .sidebar-header h1 { font-size: 1.1rem; margin: 0; color: var(--gnu-blue); }
+        #category-list { flex: 1; overflow-y: auto; padding: 10px; }
+        .college-btn { width: 100%; padding: 12px 15px; margin-bottom: 5px; border: none; border-radius: 8px; background: white; text-align: left; cursor: pointer; transition: 0.2s; font-size: 0.9rem; }
+        .college-btn:hover { background: var(--gnu-light); }
+        .college-btn.active { background: var(--gnu-blue); color: white; font-weight: 600; }
+
+        /* 2단계 & 3단계: 메인 캔버스 및 결과창 */
+        #main { flex: 1; position: relative; display: flex; flex-direction: column; background: #fff; }
+        canvas { flex: 1; cursor: default; }
+        
+        /* 정책 내용 팝업 (3단계 결과) */
+        #policy-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 450px; background: white; border-radius: 20px; padding: 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.2); border-top: 10px solid var(--gnu-blue); display: none; z-index: 100; }
+        #policy-overlay h2 { margin-top: 0; color: var(--gnu-blue); font-size: 1.4rem; }
+        .topic-label { color: var(--accent); font-weight: 800; display: block; margin-bottom: 10px; }
+        .content-box { line-height: 1.7; color: #444; margin-bottom: 20px; }
+        .close-btn { background: #eee; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-weight: 600; width: 100%; }
+        .close-btn:hover { background: #ddd; }
+        
+        #guide-text { position: absolute; top: 20px; left: 20px; background: rgba(0,0,0,0.7); color: white; padding: 8px 18px; border-radius: 20px; font-size: 0.85rem; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <div class="sidebar-header">
+        <h1>GNU AI 로드맵</h1>
+        <p style="font-size:0.8rem; color:#666;">단과대학을 먼저 선택하세요</p>
+    </div>
+    <div id="category-list"></div>
+</div>
+
+<div id="main">
+    <div id="guide-text">원하시는 학과 노드를 클릭하면 정책 내용이 나타납니다.</div>
+    <canvas id="canvas"></canvas>
+    
+    <div id="policy-overlay">
+        <h2 id="view-dept">학과명</h2>
+        <span class="topic-label" id="view-topic">핵심 정책</span>
+        <div class="content-box" id="view-summary">내용</div>
+        <div style="margin-bottom:15px;"><small>📄 출처: 대한민국 AI 행동계획 p.<span id="view-page">0</span></small></div>
+        <button class="close-btn" onclick="closeOverlay()">닫기</button>
+    </div>
+</div>
+
+<script>
+    // 데이터 구조: 계열 -> 학과 -> 정책
+    const gnuData = {
+        "인문대학": { color: "#673AB7", depts: {
+            "국어국문학과": { topic: "한국어 LLM 고도화", summary: "한국어 특화 거대언어모델 개발을 위한 고품질 언어 데이터 정제 및 공유.", page: 140 },
+            "철학과": { topic: "AI 윤리기준 정립", summary: "인간 중심의 AI 사용을 위한 철학적 기반의 윤리 가이드라인 고도화.", page: 155 },
+            "사학과": { topic: "디지털 역사 콘텐츠", summary: "역사 기록물의 AI 자동 번역 및 디지털 아카이브 구축 사업 지원.", page: 140 }
+        }},
+        "IT공과대학": { color: "#2196F3", depts: {
+            "컴퓨터공학과": { topic: "AGI 핵심기술 선점", summary: "범용 인공지능(AGI) 시대를 대비한 알고리즘 및 시스템 SW 핵심 기술 고도화.", page: 25 },
+            "소프트웨어공학과": { topic: "AI 고속도로 인프라", summary: "국가적 AI 컴퓨팅 자원 확충 및 데이터 통합 플랫폼의 안정적 운영 기술 확보.", page: 25 },
+            "반도체공학과": { topic: "국산 AI 반도체(NPU) 육성", summary: "저전력·고효율 NPU 하드웨어 설계 및 글로벌 AI 반도체 시장 주도권 확보.", page: 42 }
+        }},
+        "우주항공대학": { color: "#E91E63", depts: {
+            "항공우주시스템공학전공": { topic: "지능형 항공 모빌리티", summary: "자율 비행 제어 및 AI 기반 우주 자산 관리 모니터링 시스템 구축.", page: 132 },
+            "항공우주모빌리티전공": { topic: "차세대 국방 AI", summary: "지능형 유무인 복합전투체계 및 AI 기반 방산 수출 전략 강화.", page: 132 }
+        }},
+        "농업생명과학대학": { color: "#4CAF50", depts: {
+            "스마트농산업학과": { topic: "정밀 농업 스마트팜", summary: "데이터 기반 농작물 최적 생육 관리 및 지능형 농기계 보급 확대.", page: 88 },
+            "식물자원과학과": { topic: "AI 종자 개량", summary: "유전자 데이터 분석을 통한 기후 위기 대응 맞춤형 신품종 개발 가속화.", page: 88 }
+        }},
+        "의과대학": { color: "#F44336", depts: {
+            "의학과": { topic: "AI 진단 보조 솔루션", summary: "의료 영상 분석 및 조기 진단을 위한 AI 솔루션의 실제 임상 현장 도입 지원.", page: 110 },
+            "의예과": { topic: "미래 디지털 헬스케어", summary: "개인 건강 데이터를 활용한 맞춤형 정밀 의료 서비스 체계 마련.", page: 110 }
+        }}
+        // ... (필요 시 다른 단과대 추가 가능)
+    };
+
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const list = document.getElementById('category-list');
+    let nodes = []; // 클릭 감지를 위한 노드 위치 저장
+
+    function init() {
+        resize();
+        Object.keys(gnuData).forEach(name => {
+            const btn = document.createElement('button');
+            btn.className = 'college-btn';
+            btn.innerText = `▶ ${name}`;
+            btn.onclick = () => selectCollege(name, btn);
+            list.appendChild(btn);
+        });
+        window.addEventListener('resize', resize);
+        canvas.addEventListener('click', handleCanvasClick);
+    }
+
+    function resize() {
+        canvas.width = canvas.offsetWidth;
+        canvas.height = canvas.offsetHeight;
+    }
+
+    // 2단계: 계열 선택 시 학과 나열 (Canvas 도식화)
+    function selectCollege(name, btn) {
+        document.querySelectorAll('.college-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        closeOverlay();
+        
+        const college = gnuData[name];
+        nodes = [];
+        draw(name, college);
+    }
+
+    function draw(collegeName, data) {
+        ctx.clearRect(0,0, canvas.width, canvas.height);
+        const cx = canvas.width/2, cy = canvas.height/2;
+        const deptNames = Object.keys(data.depts);
+
+        // 중앙 노드 (계열)
+        ctx.beginPath();
+        ctx.arc(cx, cy, 70, 0, Math.PI*2);
+        ctx.fillStyle = data.color;
+        ctx.fill();
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center";
+        ctx.font = "bold 18px Pretendard";
+        ctx.fillText(collegeName, cx, cy+8);
+
+        // 2단계: 학과 노드 배치
+        deptNames.forEach((dept, i) => {
+            const angle = (Math.PI*2 / deptNames.length) * i;
+            const dist = 220;
+            const dx = cx + Math.cos(angle) * dist;
+            const dy = cy + Math.sin(angle) * dist;
+
+            // 연결선
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(dx, dy);
+            ctx.strokeStyle = data.color + "66";
+            ctx.setLineDash([5, 5]);
+            ctx.stroke();
+
+            // 학과 원형 노드
+            ctx.beginPath();
+            ctx.arc(dx, dy, 55, 0, Math.PI*2);
+            ctx.fillStyle = "white";
+            ctx.setLineDash([]);
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = "rgba(0,0,0,0.1)";
+            ctx.fill();
+            ctx.strokeStyle = data.color;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.fillStyle = "#333";
+            ctx.font = "bold 12px Pretendard";
+            ctx.fillText(dept, dx, dy+5);
+
+            // 노드 정보 저장 (클릭 감지용)
+            nodes.push({ x: dx, y: dy, r: 55, name: dept, info: data.depts[dept] });
+        });
+    }
+
+    // 3단계: 학과 클릭 감지 및 정책 출력
+    function handleCanvasClick(e) {
+        const rect = canvas.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+
+        nodes.forEach(node => {
+            const dist = Math.sqrt((mouseX - node.x)**2 + (mouseY - node.y)**2);
+            if (dist < node.r) {
+                showPolicy(node.name, node.info);
+            }
+        });
+    }
+
+    function showPolicy(name, info) {
+        const overlay = document.getElementById('policy-overlay');
+        overlay.style.display = 'block';
+        document.getElementById('view-dept').innerText = name;
+        document.getElementById('view-topic').innerText = `🎯 ${info.topic}`;
+        document.getElementById('view-summary').innerText = info.summary;
+        document.getElementById('view-page').innerText = info.page;
+    }
+
+    function closeOverlay() {
+        document.getElementById('policy-overlay').style.display = 'none';
+    }
+
+    init();
+</script>
+</body>
+</html>
